@@ -1,0 +1,5 @@
+# Lambda dependencies
+node_modules/
+
+# Deployment artifact
+deploy.zip

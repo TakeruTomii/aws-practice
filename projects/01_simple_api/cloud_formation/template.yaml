@@ -1,0 +1,187 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Simple CRUD User API - API Gateway, Lambda, DynamoDB
+
+Parameters:
+  CodeBucket:
+    Type: String
+    Description: S3 Bucket name where Lambda zip is uploaded
+  CodeKey:
+    Type: String
+    Default: lambda/users.zip
+    Description: S3 object key of the Lambda zip
+
+Resources:
+  UsersTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: Users
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+      - AttributeName: userId
+        AttributeType: S
+      KeySchema:
+      - AttributeName: userId
+        KeyType: HASH
+  LambdaExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: UserApiLambdaRole
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+  LambdaExecutionRolePolicy:
+    Type: AWS::IAM::Policy
+    Properties:
+      PolicyName: UserApiLambdaPolicy
+      Roles:
+        - !Ref LambdaExecutionRole
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action:
+              - logs:CreateLogGroup
+              - logs:CreateLogStream
+              - logs:PutLogEvents
+            Resource: 
+              - !Sub 'arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/*'
+          - Effect: Allow
+            Action:
+              - dynamodb:GetItem
+              - dynamodb:PutItem
+              - dynamodb:UpdateItem
+              - dynamodb:DeleteItem
+              - dynamodb:Scan
+              - dynamodb:Query
+            Resource:
+              - !GetAtt UsersTable.Arn
+              - !Sub '${UsersTable.Arn}/index/*'
+  UsersApiFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: UserApiHandler
+      Runtime: nodejs24.x
+      Handler: index.handler
+      Role: !GetAtt LambdaExecutionRole.Arn
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref UsersTable
+      Code:
+        S3Bucket: !Ref CodeBucket
+        S3Key: !Ref CodeKey
+  UsersRestApi:
+    Type: AWS::ApiGateway::RestApi
+    Properties:
+      Name: UserCRUDApi
+      Description: REST API for User CRUD
+  UsersResource:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      RestApiId: !Ref UsersRestApi
+      ParentId: !GetAtt UsersRestApi.RootResourceId
+      PathPart: users
+  UserIdResource:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      RestApiId: !Ref UsersRestApi
+      ParentId: !Ref UsersResource
+      PathPart: '{userId}'
+  GetUsersMethod:
+    Type: AWS::ApiGateway::Method
+    DependsOn: ApiGatewayInvokePermission 
+    Properties:
+      RestApiId: !Ref UsersRestApi
+      ResourceId: !Ref UsersResource
+      HttpMethod: GET
+      AuthorizationType: NONE
+      Integration:
+        Type: AWS_PROXY
+        IntegrationHttpMethod: POST
+        Uri: !Sub 'arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${UsersApiFunction.Arn}/invocations'
+  PostUsersMethod:
+    Type: AWS::ApiGateway::Method
+    DependsOn: ApiGatewayInvokePermission 
+    Properties:
+      RestApiId: !Ref UsersRestApi
+      ResourceId: !Ref UsersResource
+      HttpMethod: POST
+      AuthorizationType: NONE
+      Integration:
+        Type: AWS_PROXY
+        IntegrationHttpMethod: POST
+        Uri: !Sub 'arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${UsersApiFunction.Arn}/invocations'
+  GetUserIdMethod:
+    Type: AWS::ApiGateway::Method
+    DependsOn: ApiGatewayInvokePermission 
+    Properties:
+      RestApiId: !Ref UsersRestApi
+      ResourceId: !Ref UserIdResource
+      HttpMethod: GET 
+      AuthorizationType: NONE
+      Integration:
+        Type: AWS_PROXY
+        IntegrationHttpMethod: POST
+        Uri: !Sub 'arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${UsersApiFunction.Arn}/invocations'
+  PutUserIdMethod:
+    Type: AWS::ApiGateway::Method
+    DependsOn: ApiGatewayInvokePermission 
+    Properties:
+      RestApiId: !Ref UsersRestApi
+      ResourceId: !Ref UserIdResource
+      HttpMethod: PUT
+      AuthorizationType: NONE
+      Integration:
+        Type: AWS_PROXY
+        IntegrationHttpMethod: POST
+        Uri: !Sub 'arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${UsersApiFunction.Arn}/invocations'
+  DeleteUserIdMethod:
+    Type: AWS::ApiGateway::Method
+    DependsOn: ApiGatewayInvokePermission 
+    Properties:
+      RestApiId: !Ref UsersRestApi
+      ResourceId: !Ref UserIdResource
+      HttpMethod: DELETE
+      AuthorizationType: NONE
+      Integration:
+        Type: AWS_PROXY
+        IntegrationHttpMethod: POST
+        Uri: !Sub 'arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${UsersApiFunction.Arn}/invocations'
+  ApiGatewayInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref UsersApiFunction
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub 'arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${UsersRestApi}/*/*/*'
+  ApiDeployment:
+    Type: AWS::ApiGateway::Deployment
+    DependsOn:
+      - GetUsersMethod
+      - PostUsersMethod
+      - GetUserIdMethod
+      - PutUserIdMethod
+      - DeleteUserIdMethod
+    Properties:
+      RestApiId: !Ref UsersRestApi
+      Description: User API deployment
+  ApiStage:
+    Type: AWS::ApiGateway::Stage
+    Properties:
+      DeploymentId: !Ref ApiDeployment
+      RestApiId: !Ref UsersRestApi
+      StageName: prod
+
+Outputs:
+  ApiEndpoint:
+    Description: Base URL of the User API
+    Value: !Sub 'https://${UsersRestApi}.execute-api.${AWS::Region}.amazonaws.com/${ApiStage}'
+    Export:
+      Name: !Sub '${AWS::StackName}-ApiEndpoint'
+  UsersTableName:
+    Description: Name of the Users DynamoDB Table
+    Value: !Ref UsersTable
+
