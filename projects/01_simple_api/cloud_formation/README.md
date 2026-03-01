@@ -1,43 +1,45 @@
 # 01_simple_api
 
 ## Overview
-RESTful API for CRUD operation for User Resource with simplest architecture in AWS
+
+AWS で最もシンプルな構成の、User リソース向け CRUD REST API。
 
 ## Architecture
+
 API Gateway + Lambda + DynamoDB
 
 ## Endpoints
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | /users | List all users |
-| GET | /users/{userId} | Get a user by ID |
-| POST | /users | Create user (body: name, email) |
-| PUT | /users/{userId} | Update user (body: name, email) |
-| DELETE | /users/{userId} | Delete user |
+| GET | /users | ユーザ一覧取得 |
+| GET | /users/{userId} | ユーザ1件取得 |
+| POST | /users | ユーザ作成（body: name, email） |
+| PUT | /users/{userId} | ユーザ更新（body: name, email） |
+| DELETE | /users/{userId} | ユーザ削除 |
 
-Base URL: use `ApiEndpoint` from CloudFormation stack Outputs after deploy.
+ベース URL はデプロイ後の CloudFormation スタック Outputs の `ApiEndpoint` を参照。
 
-**Verify with curl** (replace `<api-endpoint>` with the actual base URL, e.g. `https://xxxx.execute-api.<region>.amazonaws.com/prod`):
+**curl で確認**（`<api-endpoint>` を実際のベース URL に置き換える。例: `https://xxxx.execute-api.<region>.amazonaws.com/prod`）:
 
 ```bash
-# List all users
+# 一覧取得
 curl -s <api-endpoint>/users
 
-# Get a user by ID
+# 1件取得
 curl -s <api-endpoint>/users/<userId>
 
-# Create user
+# 作成
 curl -s -X POST <api-endpoint>/users \
   -H "Content-Type: application/json" \
   -d '{"name":"Alice","email":"alice@example.com"}'
 
-# Update user
+# 更新
 curl -s -X PUT <api-endpoint>/users/<userId> \
   -H "Content-Type: application/json" \
   -d '{"name":"Alice Updated","email":"alice.new@example.com"}'
 
-# Delete user
+# 削除
 curl -s -X DELETE <api-endpoint>/users/<userId>
 ```
 
@@ -47,7 +49,7 @@ curl -s -X DELETE <api-endpoint>/users/<userId>
 
 ### Validate CloudFormation stack
 
-Validate template syntax before deploying.
+テンプレートの文法をチェック。デプロイ前に実行すると安心。
 
 ```bash
 aws cloudformation validate-template --template-body file://template.yaml --region <region> --profile <profile>
@@ -55,7 +57,7 @@ aws cloudformation validate-template --template-body file://template.yaml --regi
 
 ### Create S3 Bucket
 
-Bucket to store the Lambda deployment ZIP. Bucket name must be globally unique.
+Lambda 用 ZIP を置くバケット。バケット名はグローバルで一意にすること。
 
 ```bash
 aws s3 mb s3://<bucket-name> --region <region> --profile <profile>
@@ -63,7 +65,7 @@ aws s3 mb s3://<bucket-name> --region <region> --profile <profile>
 
 ### Create/Update Zip
 
-Package Lambda code and dependencies. Run from `src/lambda/users`.
+Lambda のコードと依存関係を ZIP 化。`src/lambda/users` で実行する。
 
 ```bash
 cd src/lambda/users
@@ -73,7 +75,7 @@ zip -r ../../../deploy.zip .
 
 ### Copy to S3 Bucket
 
-Upload the ZIP to S3. Default CodeKey in the template is `lambda/users.zip`.
+ZIP を S3 にアップロード。テンプレートの CodeKey デフォルトは `lambda/users.zip`。
 
 ```bash
 aws s3 cp deploy.zip s3://<bucket-name>/lambda/users.zip --region <region> --profile <profile>
@@ -81,7 +83,7 @@ aws s3 cp deploy.zip s3://<bucket-name>/lambda/users.zip --region <region> --pro
 
 ### Create CloudFormation stack
 
-First-time deploy. Pass CodeBucket and CodeKey as parameters. `CAPABILITY_NAMED_IAM` is required because the template creates IAM roles.
+初回デプロイ。パラメータで CodeBucket / CodeKey を渡す。テンプレートで IAM ロールを作るため `CAPABILITY_NAMED_IAM` が必須。
 
 ```bash
 aws cloudformation create-stack \
@@ -93,11 +95,11 @@ aws cloudformation create-stack \
   --profile <profile>
 ```
 
-Run from the `cloud_formation` directory.
+`cloud_formation` ディレクトリで実行すること。
 
 ### Update CloudFormation stack
 
-Use when the template or parameters change. If nothing changed, you get "No updates are to be performed".
+テンプレートやパラメータを変えたときに実行。変更がなければ "No updates are to be performed" になる。
 
 ```bash
 aws cloudformation update-stack \
@@ -111,10 +113,10 @@ aws cloudformation update-stack \
 
 ### Update Lambda code
 
-Use when only Lambda code changes (template unchanged). Upload new ZIP to S3, then point the function to it.
+Lambda のコードだけ変えたときに使う。ZIP を S3 にアップロードしてから、このコマンドで関数のコードを差し替える。
 
 ```bash
-# After creating ZIP and copying to S3 (see above)
+# ZIP 作成・S3 アップロード（上記の Create/Update Zip と Copy を実行）後
 aws lambda update-function-code \
   --function-name UserApiHandler \
   --s3-bucket <bucket-name> \
@@ -125,11 +127,11 @@ aws lambda update-function-code \
 
 ### Delete CloudFormation stack
 
-Remove the stack and its resources. Also use when stack is in ROLLBACK_COMPLETE (cannot update; delete then create again).
+スタックとそのリソースを削除。ROLLBACK_COMPLETE のスタックは update できないので、削除してから create し直す場合にも使う。
 
 ```bash
 aws cloudformation delete-stack --stack-name user-api-stack --region <region> --profile <profile>
-# Wait for deletion to complete (optional)
+# 削除完了を待つ（任意）
 aws cloudformation wait stack-delete-complete --stack-name user-api-stack --region <region> --profile <profile>
 ```
 
@@ -137,25 +139,28 @@ aws cloudformation wait stack-delete-complete --stack-name user-api-stack --regi
 ### Key learning points
 
 1. **Creation order is driven by references; use DependsOn when needed**  
-   Resource order is determined by `!Ref` / `!GetAtt` dependencies, not YAML order. If you need A before B but there is no reference, add `DependsOn: A` to B. For API Gateway methods that invoke Lambda, create `AWS::Lambda::Permission` first and add `DependsOn: ApiGatewayInvokePermission` to each Method.
+   リソースの作成順は YAML の並びではなく `!Ref` / `!GetAtt` の依存関係で決まる。A を B より先に作りたいのに参照がない場合は、B に `DependsOn: A` を書く。API Gateway の Method が Lambda を呼ぶ場合は、先に `AWS::Lambda::Permission` を作り、各 Method に `DependsOn: ApiGatewayInvokePermission` を付ける。
 
 2. **Use CAPABILITY_NAMED_IAM when creating IAM resources**  
-   If the template creates IAM roles or policies, `create-stack` / `update-stack` must include `--capabilities CAPABILITY_NAMED_IAM` or the call is rejected.
+   テンプレートで IAM ロールやポリシーを作る場合、`create-stack` / `update-stack` に `--capabilities CAPABILITY_NAMED_IAM` を付けないと拒否される。
 
 3. **Check Events when a stack fails**  
-   For `CREATE_FAILED` or `ROLLBACK_COMPLETE`, use the stack’s **Events** tab (or `aws cloudformation describe-stack-events`) and look at which resource failed and why (Status reason / ResourceStatusReason).
+   `CREATE_FAILED` や `ROLLBACK_COMPLETE` のときは、スタックの **Events** タブ（または `aws cloudformation describe-stack-events`） で、どのリソースがなぜ失敗したか（Status reason / ResourceStatusReason）を確認する。
 
 4. **ROLLBACK_COMPLETE stacks cannot be updated**  
-   When a stack is in `ROLLBACK_COMPLETE`, `update-stack` is not allowed. To retry, run delete-stack, wait for completion, then create-stack again.
+   スタックが `ROLLBACK_COMPLETE` のときは `update-stack` は使えない。やり直すなら delete-stack → 完了を待つ → create-stack の流れになる。
 
 5. **Updating only Lambda code**  
-   If only the Lambda code changes (template and parameters unchanged), `update-stack` returns "No updates are to be performed". Upload the new ZIP to S3 and run `aws lambda update-function-code` to deploy the new code.
+   Lambda のコードだけ変えた（テンプレート・パラメータはそのまま）場合は `update-stack` では「No updates are to be performed」になる。ZIP を S3 にアップロードし、`aws lambda update-function-code` でコードを更新する。
 
 6. **DynamoDB AttributeDefinitions: key attributes only**  
-   Only attributes used as partition key, sort key, or GSI/LSI keys belong in `AttributeDefinitions`. Attributes like `name` or `email` that are not keys do not need to be listed; Lambda can save them with PutItem/UpdateItem.
+   `AttributeDefinitions` に書いていいのはパーティションキー・ソートキー・GSI/LSI のキーに使う属性だけ。`name` や `email` などキーにしない属性は書かなくてよく、Lambda の PutItem/UpdateItem でそのまま保存できる。
 
 7. **Upload the Lambda ZIP to S3 before create-stack**  
-   When Lambda code is specified from S3, the ZIP must exist at the given bucket and key before create-stack; otherwise Lambda creation fails.
+   Lambda の Code を S3 で指定している場合、create-stack の前にそのバケット・キーに ZIP をアップロードしておく。ないと Lambda の作成で失敗する。
 
 8. **Use Outputs for URLs and important values**  
-   Define **Outputs** for the API URL and table name so you can read them via `describe-stacks` or the console. For the API URL, use the stage name (e.g. `prod`) as a literal string; `!Ref ApiStage` returns the stage ID, not the name.
+   API の URL やテーブル名は **Outputs** に出しておくと、`describe-stacks` やコンソールで確認しやすい。URL はステージ名（例: `prod`）を文字列で使う。`!Ref ApiStage` は Stage の ID になるので、URL 用には `prod` のように固定する方が確実。
+
+9. **API Gateway invokes Lambda via POST**  
+   API Gateway と Lambda の間では、クライアントが GET/PUT/DELETE などで呼び出しても、**Lambda の呼び出しは常に POST** で行われる。Lambda 側では `event.httpMethod` や `event.path` で元のメソッドやパスを判別する。
