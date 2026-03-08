@@ -133,6 +133,9 @@ aws lambda update-function-code \
 aws cloudformation delete-stack --stack-name user-api-stack --region <region> --profile <profile>
 # 削除完了を待つ（任意）
 aws cloudformation wait stack-delete-complete --stack-name user-api-stack --region <region> --profile <profile>
+
+# 削除成功確認
+ws cloudformation describe-stacks --stack-name user-api-stack --region <region> --profile <profile>
 ```
 
 
